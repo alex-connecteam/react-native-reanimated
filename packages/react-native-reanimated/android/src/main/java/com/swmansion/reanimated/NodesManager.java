@@ -4,6 +4,7 @@ import static java.lang.Float.NaN;
 
 import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.View;
 import com.facebook.react.bridge.Arguments;
 import com.facebook.react.bridge.GuardedRunnable;
@@ -42,7 +43,6 @@ import java.util.Collections;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -53,14 +53,17 @@ import javax.annotation.Nullable;
 
 public class NodesManager implements EventDispatcherListener {
 
+  private static final String TAG = "ReanimatedNodesManager";
   private Long mFirstUptime = SystemClock.uptimeMillis();
   private boolean mSlowAnimationsEnabled = false;
   private int mAnimationsDragFactor;
 
   public void scrollTo(int viewTag, double x, double y, boolean animated) {
+    UIManager uiManager = ensureUIManager();
+    if (uiManager == null) return;
     View view;
     try {
-      view = mUIManager.resolveView(viewTag);
+      view = uiManager.resolveView(viewTag);
     } catch (IllegalViewOperationException e) {
       e.printStackTrace();
       return;
@@ -75,15 +78,19 @@ public class NodesManager implements EventDispatcherListener {
         new GuardedRunnable(mContext.getExceptionHandler()) {
           @Override
           public void runGuarded() {
-            mUIManager.dispatchCommand(viewTag, commandId, commandArgs);
+            UIManager uiManager = ensureUIManager();
+            if (uiManager == null) return;
+            uiManager.dispatchCommand(viewTag, commandId, commandArgs);
           }
         });
   }
 
   public float[] measure(int viewTag) {
+    UIManager uiManager = ensureUIManager();
+    if (uiManager == null) return (new float[] {NaN, NaN, NaN, NaN, NaN, NaN});
     View view;
     try {
-      view = mUIManager.resolveView(viewTag);
+      view = uiManager.resolveView(viewTag);
     } catch (IllegalViewOperationException e) {
       e.printStackTrace();
       return (new float[] {NaN, NaN, NaN, NaN, NaN, NaN});
@@ -97,14 +104,15 @@ public class NodesManager implements EventDispatcherListener {
 
   private final WorkletsModule mWorkletsModule;
   private final AnimationsManager mAnimationManager;
-  private final UIImplementation mUIImplementation;
+  private volatile @Nullable UIImplementation mUIImplementation;
   private final DeviceEventManagerModule.RCTDeviceEventEmitter mEventEmitter;
   private final ReactChoreographer mReactChoreographer;
   private final GuardedFrameCallback mChoreographerCallback;
   protected final UIManagerModule.CustomEventNamesResolver mCustomEventNamesResolver;
   private final AtomicBoolean mCallbackPosted = new AtomicBoolean();
   private final ReactContext mContext;
-  private final UIManager mUIManager;
+  private volatile @Nullable UIManager mUIManager;
+  private final int mUIManagerType;
   private RCTEventEmitter mCustomEventHandler = new NoopEventHandler();
   private List<OnAnimationFrame> mFrameCallbacks = new ArrayList<>();
   private ConcurrentLinkedQueue<CopiedEvent> mEventQueue = new ConcurrentLinkedQueue<>();
@@ -112,7 +120,27 @@ public class NodesManager implements EventDispatcherListener {
   public Set<String> uiProps = Collections.emptySet();
   public Set<String> nativeProps = Collections.emptySet();
   private ReaCompatibility compatibility;
-  private @Nullable Runnable mUnsubscribe = null;
+  private volatile @Nullable Runnable mUnsubscribe = null;
+  private static final int EVENT_DISPATCHER_REGISTRATION_MAX_RETRIES = 60;
+  private final AtomicBoolean mEventDispatcherRegistrationScheduled = new AtomicBoolean(false);
+  private final AtomicBoolean mIsInvalidated = new AtomicBoolean(false);
+
+  private @Nullable UIManager ensureUIManager() {
+    UIManager uiManager = mUIManager;
+    if (uiManager == null) {
+      uiManager = UIManagerHelper.getUIManager(mContext, mUIManagerType);
+      if (uiManager != null) {
+        if (mUIImplementation == null && uiManager instanceof UIManagerModule) {
+          mUIImplementation = ((UIManagerModule) uiManager).getUIImplementation();
+        }
+        if (mAnimationManager != null) {
+          mAnimationManager.setUIManager(uiManager);
+        }
+        mUIManager = uiManager;
+      }
+    }
+    return uiManager;
+  }
 
   public NativeProxy getNativeProxy() {
     return mNativeProxy;
@@ -125,6 +153,7 @@ public class NodesManager implements EventDispatcherListener {
   }
 
   public void invalidate() {
+    mIsInvalidated.set(true);
     if (mAnimationManager != null) {
       mAnimationManager.invalidate();
     }
@@ -138,10 +167,67 @@ public class NodesManager implements EventDispatcherListener {
       compatibility.unregisterFabricEventListener(this);
     }
 
-    if (mUnsubscribe != null) {
-      mUnsubscribe.run();
+    Runnable unsubscribe;
+    synchronized (this) {
+      unsubscribe = mUnsubscribe;
       mUnsubscribe = null;
     }
+    if (unsubscribe != null) {
+      unsubscribe.run();
+    }
+  }
+
+  private boolean tryRegisterEventDispatcherListener(ReactContext context, int uiManagerType) {
+    if (mIsInvalidated.get()) {
+      return true;
+    }
+    synchronized (this) {
+      if (mIsInvalidated.get()) {
+        return true;
+      }
+      if (mUnsubscribe != null) {
+        return true;
+      }
+
+      EventDispatcher eventDispatcher = UIManagerHelper.getEventDispatcher(context, uiManagerType);
+      if (eventDispatcher == null) {
+        return false;
+      }
+
+      eventDispatcher.addListener(this);
+      mUnsubscribe = () -> eventDispatcher.removeListener(this);
+      return true;
+    }
+  }
+
+  private void scheduleEventDispatcherListenerRegistration(ReactContext context, int uiManagerType) {
+    if (!mEventDispatcherRegistrationScheduled.compareAndSet(false, true)) {
+      return;
+    }
+
+    mReactChoreographer.postFrameCallback(
+        ReactChoreographer.CallbackType.NATIVE_ANIMATED_MODULE,
+        new GuardedFrameCallback(context) {
+          private int mRetryCount = 0;
+
+          @Override
+          protected void doFrameGuarded(long frameTimeNanos) {
+            if (mIsInvalidated.get()) {
+              return;
+            }
+
+            if (tryRegisterEventDispatcherListener(context, uiManagerType)) {
+              return;
+            }
+
+            if (mRetryCount++ < EVENT_DISPATCHER_REGISTRATION_MAX_RETRIES) {
+              mReactChoreographer.postFrameCallback(
+                  ReactChoreographer.CallbackType.NATIVE_ANIMATED_MODULE, this);
+            } else {
+              Log.w(TAG, "EventDispatcher listener registration failed after max retries.");
+            }
+          }
+        });
   }
 
   public void initWithContext(ReactApplicationContext reactApplicationContext) {
@@ -169,13 +255,23 @@ public class NodesManager implements EventDispatcherListener {
     mWorkletsModule = workletsModule;
     int uiManagerType =
         BuildConfig.IS_NEW_ARCHITECTURE_ENABLED ? UIManagerType.FABRIC : UIManagerType.DEFAULT;
+    mUIManagerType = uiManagerType;
     mUIManager = UIManagerHelper.getUIManager(context, uiManagerType);
-    assert mUIManager != null;
-    mUIImplementation =
-        mUIManager instanceof UIManagerModule
-            ? ((UIManagerModule) mUIManager).getUIImplementation()
-            : null;
-    mCustomEventNamesResolver = mUIManager::resolveCustomDirectEventName;
+
+    if (mUIManager != null) {
+      mUIImplementation =
+          mUIManager instanceof UIManagerModule
+              ? ((UIManagerModule) mUIManager).getUIImplementation()
+              : null;
+      mCustomEventNamesResolver = mUIManager::resolveCustomDirectEventName;
+    } else {
+      Log.w(TAG, "UIManager not available during init, will resolve lazily");
+      mUIImplementation = null;
+      mCustomEventNamesResolver = (name) -> {
+        UIManager uim = ensureUIManager();
+        return uim != null ? uim.resolveCustomDirectEventName(name) : name;
+      };
+    }
     mEventEmitter = context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class);
 
     mReactChoreographer = ReactChoreographer.getInstance();
@@ -196,10 +292,11 @@ public class NodesManager implements EventDispatcherListener {
       // Events are handled in the native modules thread in the `onEventDispatch()` method.
       // This method indirectly uses `mChoreographerCallback` which was created after event
       // registration, creating race condition
-      EventDispatcher eventDispatcher =
-          Objects.requireNonNull(UIManagerHelper.getEventDispatcher(context, uiManagerType));
-      eventDispatcher.addListener(this);
-      mUnsubscribe = () -> eventDispatcher.removeListener(this);
+      // EventDispatcher can be null when installTurboModule runs before UIManager is ready.
+      // In that case, retry registration later (bounded to avoid leaking callbacks).
+      if (!tryRegisterEventDispatcherListener(context, uiManagerType)) {
+        scheduleEventDispatcherListenerRegistration(context, uiManagerType);
+      }
     }
 
     mAnimationManager = new AnimationsManager(mContext, mUIManager);
@@ -251,22 +348,33 @@ public class NodesManager implements EventDispatcherListener {
           new GuardedRunnable(mContext.getExceptionHandler()) {
             @Override
             public void runGuarded() {
+              UIManager uiManager = ensureUIManager();
+              UIImplementation uiImplementation = mUIImplementation;
+
+              if (!(uiManager instanceof UIManagerModule) || uiImplementation == null) {
+                while (!copiedOperationsQueue.isEmpty()) {
+                  mOperationsInBatch.add(copiedOperationsQueue.remove());
+                }
+                semaphore.release();
+                return;
+              }
+
               boolean queueWasEmpty =
-                  UIManagerReanimatedHelper.isOperationQueueEmpty(mUIImplementation);
+                  UIManagerReanimatedHelper.isOperationQueueEmpty(uiImplementation);
               boolean shouldDispatchUpdates = trySynchronously && queueWasEmpty;
               if (!shouldDispatchUpdates) {
                 semaphore.release();
               }
               while (!copiedOperationsQueue.isEmpty()) {
                 NativeUpdateOperation op = copiedOperationsQueue.remove();
-                ReactShadowNode<?> shadowNode = mUIImplementation.resolveShadowNode(op.mViewTag);
+                ReactShadowNode<?> shadowNode = uiImplementation.resolveShadowNode(op.mViewTag);
                 if (shadowNode != null) {
-                  ((UIManagerModule) mUIManager)
+                  ((UIManagerModule) uiManager)
                       .updateView(op.mViewTag, shadowNode.getViewClass(), op.mNativeProps);
                 }
               }
               if (queueWasEmpty) {
-                mUIImplementation.dispatchViewUpdates(-1); // no associated batchId
+                uiImplementation.dispatchViewUpdates(-1); // no associated batchId
               }
               if (shouldDispatchUpdates) {
                 semaphore.release();
@@ -391,8 +499,11 @@ public class NodesManager implements EventDispatcherListener {
      * removed, leading to potential inconsistencies or errors when attempting to update
      * views based on outdated references
      */
+    UIManager uiManager = ensureUIManager();
+    if (uiManager == null) return;
+    UIImplementation uiImplementation = mUIImplementation;
     try {
-      View view = mUIManager.resolveView(viewTag);
+      View view = uiManager.resolveView(viewTag);
       if (view == null) {
         return;
       }
@@ -424,8 +535,8 @@ public class NodesManager implements EventDispatcherListener {
     }
 
     if (viewTag != View.NO_ID) {
-      if (hasUIProps) {
-        mUIImplementation.synchronouslyUpdateViewOnUIThread(
+      if (hasUIProps && uiImplementation != null) {
+        uiImplementation.synchronouslyUpdateViewOnUIThread(
             viewTag, new ReactStylesDiffMap(newUIProps));
       }
       if (hasNativeProps) {
@@ -441,9 +552,11 @@ public class NodesManager implements EventDispatcherListener {
   }
 
   public String obtainProp(int viewTag, String propName) {
+    UIManager uiManager = ensureUIManager();
+    if (uiManager == null) return "[Reanimated] UIManager not available";
     View view;
     try {
-      view = mUIManager.resolveView(viewTag);
+      view = uiManager.resolveView(viewTag);
     } catch (Exception e) {
       // This happens when the view is not mounted yet
       return "[Reanimated] Unable to resolve view";

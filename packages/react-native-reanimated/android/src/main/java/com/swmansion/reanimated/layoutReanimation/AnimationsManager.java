@@ -34,7 +34,7 @@ import javax.annotation.Nullable;
 public class AnimationsManager implements ViewHierarchyObserver {
   private WeakReference<AndroidUIScheduler> mWeakAndroidUIScheduler = new WeakReference<>(null);
   private ReactContext mContext;
-  private UIManager mUIManager;
+  private volatile @Nullable UIManager mUIManager;
   private NativeMethodsHolder mNativeMethodsHolder;
 
   private final HashSet<Integer> mEnteringViews = new HashSet<>();
@@ -58,6 +58,10 @@ public class AnimationsManager implements ViewHierarchyObserver {
 
   public void setAndroidUIScheduler(AndroidUIScheduler androidUIScheduler) {
     mWeakAndroidUIScheduler = new WeakReference<>(androidUIScheduler);
+  }
+
+  public void setUIManager(UIManager uiManager) {
+    mUIManager = uiManager;
   }
 
   public AnimationsManager(ReactContext context, UIManager uiManager) {
@@ -690,8 +694,12 @@ public class AnimationsManager implements ViewHierarchyObserver {
       }
     }
 
+    UIManager uiManager = mUIManager;
+    if (uiManager == null) {
+      return null;
+    }
     try {
-      return mUIManager.resolveView(tag);
+      return uiManager.resolveView(tag);
     } catch (IllegalViewOperationException e) {
       // view has been removed already
       return null;
