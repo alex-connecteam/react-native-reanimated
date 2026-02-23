@@ -11,17 +11,30 @@ import {
 
 export const ERROR_MESSAGES = {
   propsBuilderNotFound: (
+<<<<<<< HEAD
     componentName: string,
     componentNameJS?: string
   ) => {
     const compoundComponentName = getCompoundComponentName(
       componentName,
+=======
+    componentNameNative: string,
+    componentNameJS?: string
+  ) => {
+    const compoundComponentName = getCompoundComponentName(
+      componentNameNative,
+>>>>>>> 27816af6ab (childName -> nativeName)
       componentNameJS
     );
 
     const namesPart = componentNameJS
+<<<<<<< HEAD
       ? `${compoundComponentName} or ${componentName}`
       : componentName;
+=======
+      ? `${compoundComponentName} or ${componentNameNative}`
+      : componentNameNative;
+>>>>>>> 27816af6ab (childName -> nativeName)
 
     return `CSS props builder for component ${namesPart} was not found`;
   },
@@ -42,39 +55,55 @@ const COMPONENT_SEPARATELY_INTERPOLATED_NESTED_PROPERTIES = new Map<
 const PROPS_BUILDERS = new Map<string, NativePropsBuilder>();
 
 export function hasPropsBuilder(
+<<<<<<< HEAD
   componentName: string,
   componentNameJS?: string
 ): boolean {
   const compoundComponentName = getCompoundComponentName(
     componentName,
+=======
+  componentNameNative: string,
+  componentNameJS?: string
+): boolean {
+  const compoundComponentName = getCompoundComponentName(
+    componentNameNative,
+>>>>>>> 27816af6ab (childName -> nativeName)
     componentNameJS
   );
 
   return (
     !!PROPS_BUILDERS.get(compoundComponentName) ||
-    !!PROPS_BUILDERS.get(componentName) ||
-    isReactNativeViewName(componentName)
+    !!PROPS_BUILDERS.get(componentNameNative) ||
+    isReactNativeViewName(componentNameNative)
   );
 }
 
 export function getPropsBuilder(
+<<<<<<< HEAD
   componentName: string,
   componentNameJS?: string
 ): NativePropsBuilder {
   const compoundComponentName = getCompoundComponentName(
     componentName,
+=======
+  componentNameNative: string,
+  componentNameJS?: string
+): NativePropsBuilder {
+  const compoundComponentName = getCompoundComponentName(
+    componentNameNative,
+>>>>>>> 27816af6ab (childName -> nativeName)
     componentNameJS
   );
 
   const componentPropsBuilder =
     PROPS_BUILDERS.get(compoundComponentName) ??
-    PROPS_BUILDERS.get(componentName);
+    PROPS_BUILDERS.get(componentNameNative);
 
   if (componentPropsBuilder) {
     return componentPropsBuilder;
   }
 
-  if (isReactNativeViewName(componentName)) {
+  if (isReactNativeViewName(componentNameNative)) {
     // This captures all React Native components (prefixed with RCT)
     return stylePropsBuilder;
   }
@@ -85,7 +114,7 @@ export function getPropsBuilder(
 }
 
 export function registerComponentPropsBuilder<P extends UnknownRecord>(
-  componentName: string,
+  componentNameNative: string,
   config: PropsBuilderConfig<P>,
   options: {
     separatelyInterpolatedNestedProperties?: readonly string[];
@@ -105,7 +134,7 @@ export function registerComponentPropsBuilder<P extends UnknownRecord>(
 
     if (options.separatelyInterpolatedNestedProperties?.length) {
       COMPONENT_SEPARATELY_INTERPOLATED_NESTED_PROPERTIES.set(
-        componentName,
+        componentNameNative,
         new Set(options.separatelyInterpolatedNestedProperties)
       );
     }
@@ -131,7 +160,7 @@ export function getSeparatelyInterpolatedNestedProperties(
     COMPONENT_SEPARATELY_INTERPOLATED_NESTED_PROPERTIES.get(
       compoundComponentName
     ) ??
-    COMPONENT_SEPARATELY_INTERPOLATED_NESTED_PROPERTIES.get(componentName) ??
+    COMPONENT_SEPARATELY_INTERPOLATED_NESTED_PROPERTIES.get(componentNameNative) ??
     DEFAULT_SEPARATELY_INTERPOLATED_NESTED_PROPERTIES
   );
 }

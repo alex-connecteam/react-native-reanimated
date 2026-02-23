@@ -10,12 +10,12 @@ import {
 describe('registry', () => {
   describe('hasPropsBuilder', () => {
     test('returns true for registered component names', () => {
-      const componentName = 'CustomComponent';
+      const componentNameNative = 'CustomComponent';
       const config = { width: true, height: true };
 
-      registerComponentPropsBuilder(componentName, config);
+      registerComponentPropsBuilder(componentNameNative, config);
 
-      expect(hasPropsBuilder(componentName)).toBe(true);
+      expect(hasPropsBuilder(componentNameNative)).toBe(true);
     });
 
     test('returns true for registered compound component names', () => {
@@ -39,7 +39,7 @@ describe('registry', () => {
         componentNameJS: componentNameJS,
       });
 
-      expect(hasPropsBuilder(componentName)).toBe(true);
+      expect(hasPropsBuilder(componentNameNative)).toBe(true);
     });
 
     test('returns true for RCT prefixed component names', () => {
@@ -54,11 +54,11 @@ describe('registry', () => {
 
   describe('getPropsBuilder', () => {
     test('returns registered props builder for custom component', () => {
-      const componentName = 'CustomComponent';
+      const componentNameNative = 'CustomComponent';
       const config = { width: true, height: true };
 
-      registerComponentPropsBuilder(componentName, config);
-      const propsBuilder = getPropsBuilder(componentName);
+      registerComponentPropsBuilder(componentNameNative, config);
+      const propsBuilder = getPropsBuilder(componentNameNative);
 
       expect(propsBuilder).toBeDefined();
       expect(typeof propsBuilder.build).toBe('function');
@@ -86,7 +86,7 @@ describe('registry', () => {
       registerComponentPropsBuilder(componentName, config, {
         componentNameJS: componentNameJS,
       });
-      const propsBuilder = getPropsBuilder(componentName);
+      const propsBuilder = getPropsBuilder(componentNameNative);
 
       expect(propsBuilder).toBeDefined();
       expect(typeof propsBuilder.build).toBe('function');
@@ -137,22 +137,22 @@ describe('registry', () => {
 
   describe('registerComponentPropsBuilder', () => {
     test('registers a props builder', () => {
-      const componentName = 'TestComponent';
+      const componentNameNative = 'TestComponent';
       const config = { width: true, height: true };
 
-      registerComponentPropsBuilder(componentName, config);
+      registerComponentPropsBuilder(componentNameNative, config);
 
-      expect(hasPropsBuilder(componentName)).toBe(true);
-      expect(getPropsBuilder(componentName)).toBeDefined();
+      expect(hasPropsBuilder(componentNameNative)).toBe(true);
+      expect(getPropsBuilder(componentNameNative)).toBeDefined();
     });
 
     test('works with base properties config', () => {
-      const componentName = 'BaseConfigComponent';
+      const componentNameNative = 'BaseConfigComponent';
 
-      registerComponentPropsBuilder(componentName, STYLE_PROPERTIES_CONFIG);
+      registerComponentPropsBuilder(componentNameNative, STYLE_PROPERTIES_CONFIG);
 
-      expect(hasPropsBuilder(componentName)).toBe(true);
-      expect(getPropsBuilder(componentName)).toBeDefined();
+      expect(hasPropsBuilder(componentNameNative)).toBe(true);
+      expect(getPropsBuilder(componentNameNative)).toBeDefined();
     });
   });
 });
