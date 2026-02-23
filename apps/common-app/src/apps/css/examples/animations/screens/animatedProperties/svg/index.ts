@@ -7,6 +7,7 @@ import LinearGradient from './LinearGradient';
 import Rect from './Rect';
 import RadialGradient from './RadialGradient';
 import Path from './Path';
+import Polyline from './Polyline';
 
 export default {
   Circle,
@@ -15,6 +16,7 @@ export default {
   Line,
   LinearGradient,
   Path,
+  Polyline,
   common,
   Rect,
   RadialGradient,

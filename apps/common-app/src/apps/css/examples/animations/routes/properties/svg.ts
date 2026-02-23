@@ -30,6 +30,10 @@ export const svgPropertiesRoutes = {
     name: 'Path',
     Component: svgAnimatedProperties.Path,
   },
+  Polyline: {
+    name: 'Polyline',
+    Component: svgAnimatedProperties.Polyline,
+  },
   RadialGradient: {
     name: 'RadialGradient',
     Component: svgAnimatedProperties.RadialGradient,
